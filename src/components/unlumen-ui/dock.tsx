@@ -1,0 +1,245 @@
+"use client";
+
+import * as React from "react";
+import {
+  motion,
+  useMotionValue,
+  useSpring,
+  useTransform,
+  type SpringOptions,
+  AnimatePresence,
+} from "motion/react";
+
+import { cn } from "@/lib/utils";
+
+export interface DockItem {
+  icon: React.ReactNode;
+  label: string;
+  href?: string;
+  onClick?: () => void;
+  separator?: boolean;
+}
+
+export interface DockProps {
+  items: DockItem[];
+  magnification?: number;
+  distance?: number;
+  iconSize?: number;
+  gap?: number;
+  borderRadius?: number;
+  alwaysShowLabels?: boolean;
+  springOptions?: SpringOptions;
+  className?: string;
+}
+
+const DEFAULT_SPRING: SpringOptions = {
+  stiffness: 400,
+  damping: 25,
+  mass: 0.4,
+};
+
+function DockSeparator() {
+  return (
+    <div className="mx-1 flex items-center self-stretch">
+      <div className="h-6 w-px bg-foreground/15" />
+    </div>
+  );
+}
+
+function DockIcon({
+  item,
+  mouseX,
+  magnification,
+  distance,
+  iconSize,
+  borderRadius,
+  alwaysShowLabels,
+  springOptions,
+  onHover,
+  iconRef: externalIconRef,
+}: {
+  item: DockItem;
+  mouseX: ReturnType<typeof useMotionValue<number>>;
+  magnification: number;
+  distance: number;
+  iconSize: number;
+  borderRadius: number;
+  alwaysShowLabels: boolean;
+  springOptions: SpringOptions;
+  onHover: (ref: React.RefObject<HTMLDivElement | null> | null) => void;
+  iconRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const wrapperRef = React.useRef<HTMLDivElement>(null);
+
+  const distanceFromMouse = useTransform(mouseX, (val) => {
+    const el = wrapperRef.current;
+    if (!el) return distance * 100;
+    const rect = el.getBoundingClientRect();
+    return Math.abs(val - (rect.left + rect.width / 2));
+  });
+
+  const gaussian = (d: number) =>
+    (magnification - 1) * Math.exp(-(d * d) / (2 * distance * distance)) + 1;
+
+  const widthRaw = useTransform(
+    distanceFromMouse,
+    (d) => iconSize * gaussian(d),
+  );
+  const heightRaw = useTransform(
+    distanceFromMouse,
+    (d) => iconSize * gaussian(d),
+  );
+
+  const width = useSpring(widthRaw, springOptions);
+  const height = useSpring(heightRaw, springOptions);
+
+  const Tag = item.href ? "a" : "button";
+
+  return (
+    <motion.div
+      ref={wrapperRef}
+      className="relative flex items-end justify-center"
+      style={{ width, height: iconSize }}
+    >
+      <motion.div
+        ref={externalIconRef}
+        style={{ width, height, bottom: 0 }}
+        className="absolute"
+      >
+        <Tag
+          href={item.href}
+          onClick={item.onClick}
+          onMouseEnter={() => onHover(externalIconRef)}
+          onMouseLeave={() => onHover(null)}
+          aria-label={item.label}
+          style={{ borderRadius }}
+          className={cn(
+            "flex h-full w-full cursor-pointer items-center justify-center",
+            "text-foreground/75 transition-colors duration-150",
+            "hover:bg-foreground/[0.08] hover:text-foreground",
+            "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/20",
+            "[&_svg]:size-[55%]",
+          )}
+        >
+          {item.icon}
+        </Tag>
+      </motion.div>
+
+      {alwaysShowLabels && (
+        <span className="mt-0.5 text-[10px] font-medium tracking-tight text-foreground/40 whitespace-nowrap pointer-events-none select-none leading-none">
+          {item.label}
+        </span>
+      )}
+    </motion.div>
+  );
+}
+
+export function Dock({
+  items,
+  magnification = 1.6,
+  distance = 110,
+  iconSize = 38,
+  gap = 4,
+  borderRadius = 14,
+  alwaysShowLabels = false,
+  springOptions = DEFAULT_SPRING,
+  className,
+}: DockProps) {
+  const mouseX = useMotionValue(Infinity);
+  const dockRef = React.useRef<HTMLDivElement>(null);
+
+  const iconRefs = React.useRef<React.RefObject<HTMLDivElement | null>[]>(
+    items.map(() => React.createRef<HTMLDivElement>()),
+  );
+
+  const [hoveredIndex, setHoveredIndex] = React.useState<number | null>(null);
+  const [tooltipX, setTooltipX] = React.useState(0);
+  const [tooltipBottomOffset, setTooltipBottomOffset] = React.useState(0);
+
+  React.useEffect(() => {
+    if (hoveredIndex === null) return;
+
+    let raf: number;
+    const update = () => {
+      const iconEl = iconRefs.current[hoveredIndex]?.current;
+      const dockEl = dockRef.current;
+      if (iconEl && dockEl) {
+        const iconRect = iconEl.getBoundingClientRect();
+        const dockRect = dockEl.getBoundingClientRect();
+        setTooltipX(iconRect.left - dockRect.left + iconRect.width / 2);
+        setTooltipBottomOffset(dockRect.bottom - iconRect.top);
+      }
+      raf = requestAnimationFrame(update);
+    };
+    raf = requestAnimationFrame(update);
+    return () => cancelAnimationFrame(raf);
+  }, [hoveredIndex]);
+
+  const handleHover = React.useCallback(
+    (ref: React.RefObject<HTMLDivElement | null> | null) => {
+      if (ref === null) {
+        setHoveredIndex(null);
+        return;
+      }
+      const idx = iconRefs.current.findIndex((r) => r === ref);
+      setHoveredIndex(idx >= 0 ? idx : null);
+    },
+    [],
+  );
+
+  return (
+    <motion.div
+      ref={dockRef}
+      className={cn(
+        "relative flex items-end overflow-visible border border-foreground/[0.12] bg-background/85 px-2 py-1.5 shadow-sm transition-shadow duration-200 backdrop-blur-xl",
+        className,
+      )}
+      style={{ gap, borderRadius }}
+      onMouseMove={(e) => mouseX.set(e.clientX)}
+      onMouseLeave={() => mouseX.set(Infinity)}
+    >
+      {items.map((item, i) => (
+        <React.Fragment key={i}>
+          <DockIcon
+            item={item}
+            mouseX={mouseX}
+            magnification={magnification}
+            distance={distance}
+            iconSize={iconSize}
+            borderRadius={borderRadius}
+            alwaysShowLabels={alwaysShowLabels}
+            springOptions={springOptions}
+            onHover={handleHover}
+            iconRef={iconRefs.current[i]}
+          />
+          {item.separator && <DockSeparator />}
+        </React.Fragment>
+      ))}
+
+      {!alwaysShowLabels && (
+        <AnimatePresence>
+          {hoveredIndex !== null && (
+            <motion.div
+              key="dock-tooltip"
+              layoutId="dock-tooltip"
+              className="pointer-events-none absolute flex flex-col items-center z-50"
+              style={{
+                left: tooltipX,
+                bottom: tooltipBottomOffset + 8,
+                x: "-50%",
+              }}
+              initial={{ opacity: 0, y: 6, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.94 }}
+              transition={{ duration: 0.13, ease: "easeOut" }}
+            >
+              <span className="rounded-md border border-foreground/15 bg-[#461E1E] px-2.5 py-1 text-xs font-medium text-[#F7EFE2] shadow-md whitespace-nowrap">
+                {items[hoveredIndex].label}
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      )}
+    </motion.div>
+  );
+}
