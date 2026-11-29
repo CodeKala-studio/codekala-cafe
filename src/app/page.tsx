@@ -13,6 +13,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { CoffeeBeanLoader } from "@/components/CoffeeBeanLoader";
 import { Dock } from "@/components/unlumen-ui/dock";
 import {
   MotionNavigationMenu,
@@ -35,11 +36,11 @@ import {
 
 gsap.registerPlugin(ScrollTrigger);
 
-const TOTAL_FRAMES = 150;
+const TOTAL_FRAMES = 235;
 
 function getFramePath(index: number) {
   const padded = String(index).padStart(3, "0");
-  return `/frames/ezgif-frame-${padded}.jpg`;
+  return `/frames/frame-${padded}.webp`;
 }
 
 const SCROLL_BEATS = [
@@ -47,7 +48,7 @@ const SCROLL_BEATS = [
     step: "01 / 04",
     title: "POUR THE SPIRAL.",
     subtitle:
-      "Scroll slowly to scrub all 150 macro frames — from raw roasted bean to golden 9-bar crema.",
+      "Scroll slowly to scrub all 240 macro frames — from raw roasted bean to golden 9-bar crema.",
   },
   {
     step: "02 / 04",
@@ -182,7 +183,7 @@ export default function CodekalaCafePage() {
     setCartOpen(true);
   };
 
-  // Preload all 150 frames & draw responsive cover frame
+  // Preload Frame 1 immediately, then batch-load remaining frames
   useEffect(() => {
     const canvas = canvasRef.current;
     const section = scrollerSectionRef.current;
@@ -196,8 +197,10 @@ export default function CodekalaCafePage() {
       if (!img || !img.complete || img.naturalWidth === 0) return;
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const cw = canvas.clientWidth;
-      const ch = canvas.clientHeight;
+      const cw = canvas.clientWidth || window.innerWidth;
+      const ch = canvas.clientHeight || window.innerHeight;
+      if (cw === 0 || ch === 0) return;
+
       if (canvas.width !== cw * dpr || canvas.height !== ch * dpr) {
         canvas.width = cw * dpr;
         canvas.height = ch * dpr;
@@ -214,26 +217,58 @@ export default function CodekalaCafePage() {
       const dx = (cw - dw) / 2;
       const dy = (ch - dh) / 2;
 
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, dx, dy, dw, dh);
       ctx.restore();
     };
 
-    const imgs: HTMLImageElement[] = [];
+    let cancelled = false;
+    const imgs: HTMLImageElement[] = new Array(TOTAL_FRAMES);
+    imagesRef.current = imgs;
     let count = 0;
 
-    for (let i = 1; i <= TOTAL_FRAMES; i++) {
-      const img = new Image();
-      img.src = getFramePath(i);
-      img.onload = () => {
-        count += 1;
-        setLoadedCount(count);
-        if (i === 1) {
-          drawFrame(0);
+    const loadSingleFrame = (zeroBasedIdx: number): Promise<void> =>
+      new Promise((resolve) => {
+        if (cancelled) return resolve();
+        const img = new Image();
+        img.decoding = "async";
+        img.src = getFramePath(zeroBasedIdx + 1);
+        imgs[zeroBasedIdx] = img;
+
+        img.onload = () => {
+          if (cancelled) return resolve();
+          count += 1;
+          setLoadedCount(count);
+          if (zeroBasedIdx === frameIndexRef.current) {
+            requestAnimationFrame(() => drawFrame(zeroBasedIdx));
+          }
+          resolve();
+        };
+
+        img.onerror = () => {
+          if (zeroBasedIdx === 0) {
+            console.error("Failed to load hero frame:", img.src);
+          }
+          count += 1;
+          setLoadedCount(count);
+          resolve();
+        };
+      });
+
+    // Load frame 0 first so hero paints immediately, then load the rest in batches of 12
+    (async () => {
+      await loadSingleFrame(0);
+      const BATCH_SIZE = 12;
+      for (let start = 1; start < TOTAL_FRAMES; start += BATCH_SIZE) {
+        if (cancelled) break;
+        const batch: Promise<void>[] = [];
+        for (let i = start; i < Math.min(start + BATCH_SIZE, TOTAL_FRAMES); i++) {
+          batch.push(loadSingleFrame(i));
         }
-      };
-      imgs.push(img);
-    }
-    imagesRef.current = imgs;
+        await Promise.all(batch);
+      }
+    })();
 
     const onResize = () => drawFrame(frameIndexRef.current);
     window.addEventListener("resize", onResize);
@@ -264,6 +299,7 @@ export default function CodekalaCafePage() {
     }, scrollerSectionRef);
 
     return () => {
+      cancelled = true;
       window.removeEventListener("resize", onResize);
       gsapCtx.revert();
     };
@@ -272,9 +308,18 @@ export default function CodekalaCafePage() {
   const totalAmount = cart.reduce((acc, item) => acc + item.price * item.qty, 0);
   const totalCount = cart.reduce((acc, item) => acc + item.qty, 0);
   const beat = SCROLL_BEATS[activeBeat];
+  const loadProgress = Math.min(
+    100,
+    Math.round((loadedCount / TOTAL_FRAMES) * 100),
+  );
 
   return (
     <div className="min-h-screen bg-[#461E1E] text-[#F7EFE2]">
+      <CoffeeBeanLoader
+        progress={loadProgress}
+        isReady={loadedCount >= TOTAL_FRAMES}
+      />
+
       {/* Fully Translucent & Blurry Floating Glass Header */}
       <header className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-transparent backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-8">
@@ -298,7 +343,7 @@ export default function CodekalaCafePage() {
                   <div className="grid w-[320px] gap-2 p-2">
                     <MotionNavigationMenuLink href="#frame-story">
                       <span className="font-bold text-[#461E1E]">
-                        150-Frame Extraction Scrub
+                        240-Frame Extraction Scrub
                       </span>
                       <span className="text-xs text-[#36454F]">
                         Scroll through every frame of our pour
@@ -373,7 +418,7 @@ export default function CodekalaCafePage() {
         </div>
       </header>
 
-      {/* SECTION 1: 150-Frame Scroll-Scrubbed Canvas */}
+      {/* SECTION 1: 240-Frame Scroll-Scrubbed Canvas */}
       <section
         ref={scrollerSectionRef}
         id="frame-story"
@@ -407,12 +452,6 @@ export default function CodekalaCafePage() {
             </div>
           </div>
 
-          {loadedCount < TOTAL_FRAMES && (
-            <div className="absolute right-6 top-20 z-30 rounded-full border border-[#F7EFE2]/20 bg-[#461E1E]/75 px-3.5 py-1 font-mono text-[11px] text-[#F7EFE2]/80 backdrop-blur-md">
-              Frames {loadedCount}/{TOTAL_FRAMES}
-            </div>
-          )}
-
           <div className="relative z-20 mx-auto flex h-full max-w-6xl flex-col justify-between px-6 pb-24 pt-28 sm:px-10">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-2 rounded-full border border-[#E86A24]/50 bg-[#461E1E]/70 px-4 py-1.5 font-mono text-xs uppercase tracking-[0.22em] text-[#E86A24] backdrop-blur-md">
@@ -421,7 +460,7 @@ export default function CodekalaCafePage() {
               </span>
 
               <span className="hidden rounded-full border border-[#F7EFE2]/20 bg-[#461E1E]/65 px-3.5 py-1 font-mono text-xs text-[#F7EFE2]/80 backdrop-blur-md sm:inline-block">
-                9 BAR · 93°C · 150 FRAMES
+                9 BAR · 93°C · 240 FRAMES
               </span>
             </div>
 
@@ -550,7 +589,7 @@ export default function CodekalaCafePage() {
           items={[
             {
               icon: <Home />,
-              label: "150-Frame Story",
+              label: "240-Frame Story",
               href: "#frame-story",
             },
             {

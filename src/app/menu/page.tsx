@@ -105,17 +105,7 @@ const MENU_ITEMS: MenuItem[] = [
     image:
       "https://images.unsplash.com/photo-1528735602780-2552fd46c7af?auto=format&fit=crop&w=800&q=85",
   },
-  {
-    id: "truffle-mushroom-toast",
-    name: "Truffle Mushroom Brioche",
-    category: "Sourdough & Bakes",
-    price: 235,
-    volume: "210 g · Warm",
-    description:
-      "Sautéed wild button and shiitake mushrooms on butter-toasted brioche with thyme.",
-    image:
-      "https://images.unsplash.com/photo-1525351484163-7529414342d8?auto=format&fit=crop&w=800&q=85",
-  },
+  
   {
     id: "sea-salt-choc-cookie",
     name: "Sea-Salt Dark Choc Cookie",
